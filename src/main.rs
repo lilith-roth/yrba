@@ -69,7 +69,6 @@ async fn main() {
             config::CompressionLevel::Best => Compression::best(),
             config::CompressionLevel::Fast => Compression::fast(),
             config::CompressionLevel::None => Compression::none(),
-            config::CompressionLevel::Default => Compression::default(),
             config::CompressionLevel::Numeric(x) => Compression::new(*x),
         };
     log::debug!("Selected compression level: {:?}", compression_level);

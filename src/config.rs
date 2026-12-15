@@ -17,15 +17,13 @@ pub(crate) enum CompressionLevel {
     Fast,
     #[serde(rename = "none")]
     None,
-    #[serde(rename = "default")]
-    Default,
     #[serde(untagged)]
     Numeric(u32),
 }
 
 impl Default for CompressionLevel {
     fn default() -> Self {
-        CompressionLevel::Default
+        Self::Numeric(6)
     }
 }
 
