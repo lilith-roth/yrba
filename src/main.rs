@@ -71,7 +71,7 @@ async fn main() {
             config::CompressionLevel::None => Compression::none(),
             config::CompressionLevel::Numeric(x) => Compression::new(*x),
         };
-    log::debug!("Selected compression level: {:?}", compression_level);
+    log::debug!("Selected compression level: {compression_level:?}");
 
     for folder_raw in folders_to_backup {
         log::info!("Backup started for: {folder_raw}");
