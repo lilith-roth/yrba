@@ -30,7 +30,7 @@ jobs:
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-22.04
           - target: aarch64-apple-darwin
-            os: macos-15
+            os: macos-26
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
           - target: x86_64-pc-windows-gnu
@@ -75,20 +75,28 @@ jobs:
 
       - name: Build RPM package
         run: just build-rpm-target ${{ matrix.target }}
-        if: ${{ matrix.target == 'aarch64-unknown-linux-gnu' || matrix.target == 'x86_64-unknown-linux-gnu' }}
+        if:
+          ${{ matrix.target == 'aarch64-unknown-linux-gnu' || matrix.target ==
+          'x86_64-unknown-linux-gnu' }}
 
       - name: Upload RPM package
         uses: softprops/action-gh-release@v3
-        if: ${{ matrix.target == 'aarch64-unknown-linux-gnu' || matrix.target == 'x86_64-unknown-linux-gnu' }}
+        if:
+          ${{ matrix.target == 'aarch64-unknown-linux-gnu' || matrix.target ==
+          'x86_64-unknown-linux-gnu' }}
         with:
           files: target/${{ matrix.target }}/generate-rpm/*.rpm
 
       - name: Build DEB package
         run: just build-deb-target ${{ matrix.target }}
-        if: ${{ matrix.target == 'aarch64-unknown-linux-gnu' || matrix.target == 'x86_64-unknown-linux-gnu' }}
+        if:
+          ${{ matrix.target == 'aarch64-unknown-linux-gnu' || matrix.target ==
+          'x86_64-unknown-linux-gnu' }}
 
       - name: Upload DEB package
         uses: softprops/action-gh-release@v3
-        if: ${{ matrix.target == 'aarch64-unknown-linux-gnu' || matrix.target == 'x86_64-unknown-linux-gnu' }}
+        if:
+          ${{ matrix.target == 'aarch64-unknown-linux-gnu' || matrix.target ==
+          'x86_64-unknown-linux-gnu' }}
         with:
           files: target/debian/*.deb
