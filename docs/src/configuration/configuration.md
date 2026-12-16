@@ -35,9 +35,9 @@ folders_to_backup = [
 temporary_folder = '/tmp/yrba'
 
 # Optional: Compression level for the archive
-# Options are: 'best', 'fast', 'none', 'default', 1, 2, 3, 4, 5, 6, 7, 8, 9
+# Options are: 'best', 'fast', 'none', 1, 2, 3, 4, 5, 6, 7, 8, 9
 # Default: 6
-compression_level = 'default'
+compression_level = 6
 
 # SFTP Settings (only used if remote string above is set to sftp protocol)
 # if both public key path & password is defined, first the private key authentication is tried,
