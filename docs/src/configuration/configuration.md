@@ -119,10 +119,10 @@ Example: `temporary_folder = '/tmp/yrba'`
 
 ### Optional: `compression_level`
 
-Default: `default` If desired the compression level for the `.tar.gz` archives
-can be configured here. Please note that a higher compression level may increase
-the archiving time by a lot. Essentially it's a tradeoff between disk space and
-CPU usage.
+Default: `6` If desired the compression level for the `.tar.gz` archives can be
+configured here. Please note that a higher compression level may increase the
+archiving time by a lot. Essentially it's a tradeoff between disk space and CPU
+usage.
 
 The following values are accepted:
 
@@ -130,11 +130,10 @@ The following values are accepted:
 - `'fast'`: Sets the compression level to 1 (Optimize for speed)
 - `'none'`: Sets the compression level to 0 (Warning: This may actually inflate
   data slightly!)
-- `'default'`: Sets the compression level to 6 (In between size and speed)
 - `0 .. 9`: If desired a numeric value can be provided ranging from 0 (no
   compression) to 9 (high compression)
 
-Example: `compression_level = 'default'`
+Example: `compression_level = 'fast'`
 
 ### SFTP Options [sftp]
 
