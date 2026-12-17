@@ -1,4 +1,10 @@
-use crate::config::Config;
+use crate::{
+    config::Config,
+    upload::{
+        protocols::sftp::{SFTPModule, SFTPModuleBuilder},
+        utils::file_name::generate_backup_name,
+    },
+};
 use anyhow::anyhow;
 use std::path::Path;
 use url::Url;
@@ -27,6 +33,7 @@ pub(crate) async fn upload_file(
     config: &Config,
 ) -> anyhow::Result<()> {
     log::info!("Starting upload...");
+    let backup_name = generate_backup_name(file_path)?;
     match upload_mode {
         UploadMode::File => {
             crate::upload::protocols::file_copy::file_copy_backup(file_path, config)?;
@@ -34,7 +41,17 @@ pub(crate) async fn upload_file(
         UploadMode::Smb => {
             Box::pin(crate::upload::protocols::smb::upload_smb(file_path, config)).await?;
         }
-        UploadMode::Sftp => crate::upload::protocols::sftp::upload_sftp(file_path, config)?,
+        UploadMode::Sftp => {
+            let sftp_module: SFTPModule = SFTPModuleBuilder::new(file_path, config)
+                .host()?
+                .port()?
+                .username()?
+                .upload_buffer_size()?
+                .session()?
+                .sftp_session()?
+                .build();
+            sftp_module.upload_backup(&backup_name);
+        }
     }
     log::info!("Upload finished!");
     Ok(())
