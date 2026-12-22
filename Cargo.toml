@@ -55,7 +55,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 shellexpand = "3.1.2"
 size = "0.5.0"
 smb = "0.11.2"
-ssh2 = "0.9.6"
+ssh2 = "0.9.7"
 tar = { version = "0.4.45", git = "https://github.com/lilith-roth/tar-rs", rev = "65c81b14df7481e346a05b920b22408e75c1829f" }
 tokio = { version = "1.53.1", features = ["full"] }
 tokio-stream = "0.1.19"
