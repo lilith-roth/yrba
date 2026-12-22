@@ -1,7 +1,6 @@
 use anyhow::{Context, anyhow};
 use ssh2::{Session, Sftp};
 use std::{
-    borrow::Cow,
     fs::File,
     io::BufReader,
     net::TcpStream,
@@ -9,85 +8,62 @@ use std::{
 };
 use url::Url;
 
-use crate::config::Config;
-
 pub struct SFTPModule {
-    file_path: Box<Path>,
+    file_path: PathBuf,
     remote_path: String,
-    compression_enabled: bool,
     upload_buffer_size: usize,
     session: Session,
-    sftp_session: Option<Sftp>,
+    sftp_session: Sftp,
 }
 
 pub struct SFTPModuleBuilder {
-    remote_url: Url,
-    file_path: Box<Path>,
+    file_path: PathBuf,
     host: Option<String>,
     port: Option<u16>,
     remote_path: String,
     compression_enabled: bool,
     upload_buffer_size: Option<usize>,
-    upload_buffer_size_raw: String,
     username: Option<String>,
-    session: Option<Session>,
-    sftp_session: Option<Sftp>,
+    password: Option<String>,
+    public_key_path: Option<String>,
+    private_key_path: Option<String>,
+    private_key_password: Option<String>,
 }
 
 impl SFTPModuleBuilder {
-    pub fn new(file_path: &Path, config: &Config) -> SFTPModuleBuilder {
-        let remote_url: Url = Url::parse(&config.remote).expect("NO PARSE!"); //.context("Could not parse remote URL!")?;
-        let remote_path: &str = remote_url.path();
-        let compression_enabled: bool = config
-            .sftp
-            .as_ref()
-            .and_then(|sftp| sftp.compression_enabled)
-            .unwrap_or(true);
-        let upload_buffer_size_raw = config
-            .sftp
-            .as_ref()
-            .and_then(|sftp| sftp.file_buffer_size.as_deref())
-            .unwrap_or("128 MiB");
-
-        // let session: Session =
-        //     SFTPModuleBuilder::setup_ssh_session(host, port, compression_enabled).expect("WHA!");
-        // let sftp_session: Sftp = session
-        //     .sftp()
-        //     .context("Could not create SFTP session! Make sure the remote server supports SFTP.")?;
+    pub fn new(
+        file_path: &Path,
+        remote_path: &str,
+        compression_enabled: bool,
+        password: Option<String>,
+        public_key_path: Option<String>,
+        private_key_path: Option<String>,
+        private_key_password: Option<String>,
+    ) -> SFTPModuleBuilder {
         SFTPModuleBuilder {
             host: None,
             port: None,
             username: None,
-            session: None,
+            password: password,
+            public_key_path: public_key_path,
+            private_key_path: private_key_path,
+            private_key_password: private_key_password,
             file_path: file_path.into(),
             remote_path: remote_path.to_string(),
             compression_enabled: compression_enabled,
             upload_buffer_size: None,
-            upload_buffer_size_raw: upload_buffer_size_raw.to_string(),
-            sftp_session: None,
-            remote_url,
         }
     }
 
-    pub fn host(&mut self) -> anyhow::Result<&SFTPModuleBuilder> {
+    pub fn remote_url(mut self, remote_url: Url) -> anyhow::Result<SFTPModuleBuilder> {
         self.host = Some(
-            self.remote_url
+            remote_url
                 .host_str()
                 .expect("Could not retrieve remote host from URL!")
                 .to_string(),
         );
-        Ok(self)
-    }
-
-    pub fn port(mut self) -> anyhow::Result<SFTPModuleBuilder> {
-        let remote_url: Url = Url::parse(&self.config.remote).expect("NO PARSE!"); //.context("Could not parse remote URL!")?;
         let port: u16 = remote_url.port().unwrap_or(22);
         self.port = Some(port);
-        Ok(self)
-    }
-
-    pub fn username(mut self) -> anyhow::Result<SFTPModuleBuilder> {
-        let remote_url: Url = Url::parse(&self.config.remote).expect("NO PARSE!"); //.context("Could not parse remote URL!")?;
         let mut username: String = remote_url.username().to_string();
         if username.is_empty() {
             username = whoami::username()
@@ -97,59 +73,41 @@ impl SFTPModuleBuilder {
         Ok(self)
     }
 
-    pub fn upload_buffer_size(mut self) -> anyhow::Result<SFTPModuleBuilder> {
-        let upload_buffer_size = usize::try_from(
-            size::Size::from_str(&self.upload_buffer_size_raw)
-                .expect("NOT PARSE BUFFER")
-                //.context("Could not parse buffer size!")?
-                .bytes(),
-        )
-        .unwrap_or_else(|err| {
-            log::error!(
-                "Error parsing SFTP file buffer size! Using default of 128 MiB...\nError: {err}"
-            );
-            128 * 1024 * 1024
-        });
+    pub fn upload_buffer_size(
+        mut self,
+        upload_buffer_size: usize,
+    ) -> anyhow::Result<SFTPModuleBuilder> {
         self.upload_buffer_size = Some(upload_buffer_size);
         Ok(self)
     }
 
-    pub fn session(mut self) -> anyhow::Result<SFTPModuleBuilder> {
-        let session: Session = self.setup_ssh_session()?;
-        self.session = Some(session);
-        Ok(self)
-    }
-
-    pub fn sftp_session(mut self) -> anyhow::Result<SFTPModuleBuilder> {
-        let sftp_session: Sftp = self
-            .session
-            .clone()
-            .expect("SSH Session needs to be established before establishing SFTP session!")
+    fn sftp_session(ssh_session: &Session) -> anyhow::Result<Sftp> {
+        let sftp_session: Sftp = ssh_session
             .sftp()
             .context("Could not create SFTP session! Make sure the remote server supports SFTP.")?;
-        self.sftp_session = Some(sftp_session);
-        Ok(self)
+        Ok(sftp_session)
     }
 
-    // pub fn setup(mut self) -> anyhow::Result<SFTPModuleBuilder> {
-    //     self.host();
-    //     self.port();
-    //     self.username;
-    //     self.upload_buffer_size();
-    //     self.session();
-    //     self.sftp_session();
-    //     Ok(self)
-    // }
-
-    pub fn build(self) -> SFTPModule {
-        SFTPModule {
+    pub fn build(self) -> anyhow::Result<SFTPModule> {
+        let ssh_session: Session = self.setup_ssh_session()?;
+        Self::authenticate_ssh(
+            &self.username.expect("No SSH username defined!"),
+            self.password.as_deref(),
+            self.public_key_path.as_deref(),
+            self.private_key_path.as_deref(),
+            self.private_key_password.as_deref(),
+            &ssh_session,
+        )?;
+        let sftp_session = Self::sftp_session(&ssh_session)?;
+        Ok(SFTPModule {
             file_path: self.file_path,
             remote_path: self.remote_path,
-            compression_enabled: self.compression_enabled,
-            upload_buffer_size: self.upload_buffer_size,
-            session: self.session,
-            sftp_session: self.sftp_session,
-        }
+            upload_buffer_size: self
+                .upload_buffer_size
+                .expect("Upload buffer size was not set when instantiating SFTP module!"),
+            session: ssh_session,
+            sftp_session: sftp_session,
+        })
     }
 
     fn authenticate_ssh_keys(
@@ -157,14 +115,14 @@ impl SFTPModuleBuilder {
         public_key_path: &str,
         private_key_path: &str,
         private_key_password: Option<&str>,
-        session: &Session,
+        ssh_session: &Session,
     ) -> anyhow::Result<()> {
         let pub_path = PathBuf::from(shellexpand::tilde(public_key_path).as_ref());
         let priv_path = PathBuf::from(shellexpand::tilde(private_key_path).as_ref());
 
         log::info!("Trying SFTP private key authentication...");
 
-        session.userauth_pubkey_file(
+        ssh_session.userauth_pubkey_file(
             username,
             Some(&pub_path),
             &priv_path,
@@ -176,10 +134,13 @@ impl SFTPModuleBuilder {
         Ok(())
     }
 
-    fn authenticate_ssh_password(&self, password: &str) -> anyhow::Result<()> {
+    fn authenticate_ssh_password(
+        username: &str,
+        password: &str,
+        ssh_session: &Session,
+    ) -> anyhow::Result<()> {
         log::info!("Trying SFTP password authentication...");
-
-        self.session.userauth_password(&self.username, password)?;
+        ssh_session.userauth_password(username, password)?;
 
         log::debug!("SFTP password authentication succeded");
 
@@ -192,43 +153,42 @@ impl SFTPModuleBuilder {
     /// * `username`    - Username to log in with
     /// * `session`     - SSH session
     /// * `config`      - Parsed configuration file
-    pub fn authenticate_ssh(&mut self, config: &Config) -> anyhow::Result<()> {
-        let Some(sftp_cfg) = config.sftp.as_ref() else {
-            return Err(anyhow!("No SFTP configuration provided!"));
-        };
-
+    fn authenticate_ssh(
+        username: &str,
+        password: Option<&str>,
+        public_key_path: Option<&str>,
+        private_key_path: Option<&str>,
+        private_key_password: Option<&str>,
+        ssh_session: &Session,
+    ) -> anyhow::Result<()> {
         // Try public key auth
-        if let Some(pub_path) = &sftp_cfg.public_key_path
-            && let Some(priv_path) = &sftp_cfg.private_key_path
+        if let Some(pub_path) = public_key_path
+            && let Some(priv_path) = private_key_path
         {
-            let mut priv_pwd = sftp_cfg.private_key_password.as_deref();
+            let mut priv_pwd = private_key_password.as_deref();
             if priv_pwd == Some("") {
                 priv_pwd = None;
             }
-            if let Err(err) = SFTPModuleBuilder::authenticate_ssh_keys(
-                &self.username,
-                pub_path,
-                priv_path,
-                priv_pwd,
-                &self.session,
-            ) {
+            if let Err(err) =
+                Self::authenticate_ssh_keys(username, pub_path, priv_path, priv_pwd, ssh_session)
+            {
                 log::error!(
                     "SFTP public key authentication failed: {err}\nFalling back to password authentication..."
                 );
             } else {
                 return Ok(());
             }
-        } else if sftp_cfg.public_key_path.is_some() && sftp_cfg.private_key_path.is_none() {
+        } else if public_key_path.is_some() && private_key_path.is_none() {
             log::error!("SFTP public key configured, but private key is missing!");
-        } else if sftp_cfg.public_key_path.is_none() && sftp_cfg.private_key_path.is_some() {
+        } else if public_key_path.is_none() && private_key_path.is_some() {
             log::error!("SFTP private key configured, but public key is missing!");
         }
 
         // Try password auth
-        if let Some(password) = sftp_cfg.password.as_deref()
+        if let Some(password) = password.as_deref()
             && !password.is_empty()
         {
-            if let Err(err) = self.authenticate_ssh_password(password) {
+            if let Err(err) = Self::authenticate_ssh_password(username, password, ssh_session) {
                 log::error!("SFTP password authentication failed: {err}");
             } else {
                 return Ok(());
@@ -294,24 +254,25 @@ impl SFTPModule {
     /// * `remote_path`         - Path on remote to the directory containing backups
     /// * `sftp_session`        - Established SFTP session
     pub fn delete_old_backups(
+        &self,
         n: u16,
         backup_name_stem: &str,
         remote_path: &str,
-        sftp_session: &Sftp,
-    ) -> anyhow::Result<()> {
-        let mut dir_content = sftp_session
+    ) -> anyhow::Result<&SFTPModule> {
+        let mut dir_content = self
+            .sftp_session
             .readdir(remote_path)
             .context("Could not read remote backup directory content!")?;
         dir_content.sort_by_key(|x| x.0.file_name().unwrap_or_default().to_os_string());
 
         let mut skip_counter = n;
-        for x in &dir_content {
-            let file_name =
-                x.0.file_name()
-                    .ok_or_else(|| anyhow!("Could not retrieve remote file name for deletion!"))?
-                    .to_string_lossy();
+        for (path, stat) in &dir_content {
+            let file_name = path
+                .file_name()
+                .ok_or_else(|| anyhow!("Could not retrieve remote file name for deletion!"))?
+                .to_string_lossy();
 
-            if !x.1.is_file() || !file_name.contains(backup_name_stem) {
+            if !stat.is_file() || !file_name.contains(backup_name_stem) {
                 continue;
             }
             if skip_counter > 0 {
@@ -319,13 +280,13 @@ impl SFTPModule {
                 continue;
             }
 
-            log::debug!("Deleting old backup: {x:?}");
-            sftp_session
-                .unlink(&x.0)
+            log::debug!("Deleting old backup: {path:?} - {stat:?}");
+            self.sftp_session
+                .unlink(&path)
                 .context("Could not delete old backup: {x:?}")?;
         }
 
-        Ok(())
+        Ok(self)
     }
 
     /// Uploads the backup, to be called by `upload_sftp` above
@@ -336,7 +297,7 @@ impl SFTPModule {
     /// * `file_path`           - Path to the file to upload on local system
     /// * `buffer_size_bytes`   - Size in bytes for the file read buffer
     /// * `sftp_session`        - Established SFTP session
-    pub fn upload_backup(self, backup_name: &str) -> anyhow::Result<()> {
+    pub fn upload_backup(&self, backup_name: &str) -> anyhow::Result<&SFTPModule> {
         // read file
         let file: File = File::open(&self.file_path).context("Failed to open file to upload!")?;
         let mut buf_reader: BufReader<File> =
@@ -345,9 +306,8 @@ impl SFTPModule {
         // Write file to remote
         let remote_file_path: PathBuf = Path::join(Path::new(&self.remote_path), backup_name);
         log::debug!("Uploading to {}", remote_file_path.display());
-        let mut remote_file = &self
+        let mut remote_file = self
             .sftp_session
-            .expect("SFTP session needs to be established before download!")
             .create(&remote_file_path)
             .context("Could not create file on remote!")?;
         std::io::copy(&mut buf_reader, &mut remote_file)
@@ -357,6 +317,6 @@ impl SFTPModule {
         remote_file
             .close()
             .context("Error closing remote file handle!")?;
-        Ok(())
+        Ok(self)
     }
 }
