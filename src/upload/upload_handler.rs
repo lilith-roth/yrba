@@ -61,7 +61,7 @@ pub(crate) async fn upload_file(
             });
             let remote_path: &str = remote_url.path();
             let compression_enabled: bool = sftp_config.compression_enabled.unwrap_or(true);
-            let sftp_module: SFTPModule = SFTPModuleBuilder::new(
+            let mut sftp_module: SFTPModule = SFTPModuleBuilder::new(
                 file_path,
                 remote_path,
                 compression_enabled,

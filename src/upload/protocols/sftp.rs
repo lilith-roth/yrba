@@ -1,5 +1,5 @@
 use anyhow::{Context, anyhow};
-use ssh2::{Session, Sftp};
+use ssh2::{DisconnectCode, Session, Sftp};
 use std::{
     fs::File,
     io::BufReader,
@@ -14,6 +14,7 @@ pub struct SFTPModule {
     upload_buffer_size: usize,
     session: Session,
     sftp_session: Sftp,
+    remote_file_session: Option<ssh2::File>,
 }
 
 pub struct SFTPModuleBuilder {
@@ -55,6 +56,7 @@ impl SFTPModuleBuilder {
         }
     }
 
+    /// Dissects the remote url into host, port & username, and stores it
     pub fn remote_url(mut self, remote_url: Url) -> anyhow::Result<SFTPModuleBuilder> {
         self.host = Some(
             remote_url
@@ -73,6 +75,7 @@ impl SFTPModuleBuilder {
         Ok(self)
     }
 
+    /// Sets the upload buffer size
     pub fn upload_buffer_size(
         mut self,
         upload_buffer_size: usize,
@@ -81,6 +84,8 @@ impl SFTPModuleBuilder {
         Ok(self)
     }
 
+    /// Creates a new SFTP session
+    /// Requires the remote server to support SFTP
     fn sftp_session(ssh_session: &Session) -> anyhow::Result<Sftp> {
         let sftp_session: Sftp = ssh_session
             .sftp()
@@ -107,9 +112,11 @@ impl SFTPModuleBuilder {
                 .expect("Upload buffer size was not set when instantiating SFTP module!"),
             session: ssh_session,
             sftp_session: sftp_session,
+            remote_file_session: None,
         })
     }
 
+    /// Tries to authenticate against the remote SSH server using username and a private key
     fn authenticate_ssh_keys(
         username: &str,
         public_key_path: &str,
@@ -134,6 +141,7 @@ impl SFTPModuleBuilder {
         Ok(())
     }
 
+    /// Tries to authenticate against the remote SSH server using username & password
     fn authenticate_ssh_password(
         username: &str,
         password: &str,
@@ -150,9 +158,11 @@ impl SFTPModuleBuilder {
     /// Authenticates the SSH session
     ///
     /// # Arguments
-    /// * `username`    - Username to log in with
-    /// * `session`     - SSH session
-    /// * `config`      - Parsed configuration file
+    /// * `username`                - Username to log in with
+    /// * `password`                - Potentially defined user password
+    /// * `public_key_path`         - Potentially defined path to users private key for authentication
+    /// * `private_key_password`    - Potentially defined password for the users private key
+    /// * `ssh_session`             - SSH session to authenticate
     fn authenticate_ssh(
         username: &str,
         password: Option<&str>,
@@ -203,13 +213,7 @@ impl SFTPModuleBuilder {
     }
 
     /// Creates SSH session
-    ///
-    /// # Arguments
-    /// * `host`                    - Remote host IP/domain
-    /// * `port`                    - Port to connect to
-    /// * `compression_enabled`     - If connection compression should be enabled
     fn setup_ssh_session(&self) -> anyhow::Result<Session> {
-        // Connect to SSH
         let host = self
             .host
             .as_ref()
@@ -218,6 +222,7 @@ impl SFTPModuleBuilder {
             .port
             .expect("Port has to be set earlier by calling the `port()` function!");
         let compression_enabled = self.compression_enabled;
+        // Connect to SSH
         let tcp: TcpStream = TcpStream::connect(format!("{host}:{port}"))
             .context("Could not connect to SSH server!")?;
         let mut session: Session = Session::new().context("Could not create SSH session!")?;
@@ -232,16 +237,21 @@ impl SFTPModuleBuilder {
 
 impl Drop for SFTPModule {
     fn drop(&mut self) {
-        self.session
-            .channel_session()
-            .expect("A")
-            .close()
-            .expect("D");
-        self.session
-            .channel_session()
-            .expect("A")
-            .wait_close()
-            .expect("S");
+        // Closing file writer channel
+        if self.remote_file_session.is_some() {
+            if let Err(err) = self.remote_file_session.as_mut().unwrap().close() {
+                log::warn!("Error while closing remote file session!\n{err:?}");
+            }
+        }
+
+        // Disconnect from SSH Server
+        if let Err(err) = self.session.disconnect(
+            Some(DisconnectCode::ByApplication),
+            "Drop for SFTPModule called!",
+            None,
+        ) {
+            log::warn!("Issue occurred during disconnecting from SSH server!\n{err:?}")
+        }
     }
 }
 
@@ -252,7 +262,6 @@ impl SFTPModule {
     /// * `n`                   - Amount of backups to keep
     /// * `backup_name_stem`    - Stem of the backup name, used to identify the backups on remote
     /// * `remote_path`         - Path on remote to the directory containing backups
-    /// * `sftp_session`        - Established SFTP session
     pub fn delete_old_backups(
         &self,
         n: u16,
@@ -292,13 +301,12 @@ impl SFTPModule {
     /// Uploads the backup, to be called by `upload_sftp` above
     ///
     /// # Arguments
-    /// * `remote_path`         - Path to the backup directory on remote server
     /// * `backup_name`         - File name of the backup to upload
-    /// * `file_path`           - Path to the file to upload on local system
-    /// * `buffer_size_bytes`   - Size in bytes for the file read buffer
-    /// * `sftp_session`        - Established SFTP session
-    pub fn upload_backup(&self, backup_name: &str) -> anyhow::Result<&SFTPModule> {
-        // read file
+    pub fn upload_backup(&mut self, backup_name: &str) -> anyhow::Result<&mut SFTPModule> {
+        // Make sure remote directory exists
+        self.create_remote_directory()?;
+
+        // Read file into buffer
         let file: File = File::open(&self.file_path).context("Failed to open file to upload!")?;
         let mut buf_reader: BufReader<File> =
             BufReader::with_capacity(self.upload_buffer_size, file);
@@ -306,17 +314,37 @@ impl SFTPModule {
         // Write file to remote
         let remote_file_path: PathBuf = Path::join(Path::new(&self.remote_path), backup_name);
         log::debug!("Uploading to {}", remote_file_path.display());
-        let mut remote_file = self
-            .sftp_session
-            .create(&remote_file_path)
-            .context("Could not create file on remote!")?;
-        std::io::copy(&mut buf_reader, &mut remote_file)
-            .context("Could not write file to remote!")?;
+        self.remote_file_session = Some(
+            self.sftp_session
+                .create(&remote_file_path)
+                .context("Could not create file on remote!")?,
+        );
+        std::io::copy(
+            &mut buf_reader,
+            self.remote_file_session
+                .as_mut()
+                .expect("Remote file session could not be established!"),
+        )
+        .context("Could not write file to remote!")?;
 
-        // Closing channel
-        remote_file
-            .close()
-            .context("Error closing remote file handle!")?;
+        Ok(self)
+    }
+
+    /// Creates the directory on the remote SFTP server
+    fn create_remote_directory(&self) -> anyhow::Result<&SFTPModule> {
+        let mut creation_dir: String = String::new();
+        for remote_dir in self.remote_path.split('/') {
+            if remote_dir.is_empty() {
+                continue;
+            }
+            creation_dir = creation_dir.clone() + "/" + remote_dir;
+            let dir_result = self.sftp_session.opendir(&creation_dir);
+            if dir_result.is_err_and(|err| err.code() == ssh2::ErrorCode::SFTP(2)) {
+                self.sftp_session
+                    .mkdir(creation_dir.as_ref(), 0o700)
+                    .map_err(|err| anyhow!("Could not create remote backup directory: {err:?}"))?;
+            }
+        }
         Ok(self)
     }
 }
