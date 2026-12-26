@@ -57,6 +57,9 @@ impl SFTPModuleBuilder {
     }
 
     /// Dissects the remote url into host, port & username, and stores it
+    ///
+    /// # Arguments
+    /// * `remote_url`                - Remote url in the form of: `sftp://username@host:port`
     pub fn remote_url(mut self, remote_url: Url) -> anyhow::Result<SFTPModuleBuilder> {
         self.host = Some(
             remote_url
@@ -76,6 +79,9 @@ impl SFTPModuleBuilder {
     }
 
     /// Sets the upload buffer size
+    ///
+    /// # Arguments
+    /// * `upload_buffer_size`      - Buffer size in bytes
     pub fn upload_buffer_size(
         mut self,
         upload_buffer_size: usize,
@@ -86,6 +92,9 @@ impl SFTPModuleBuilder {
 
     /// Creates a new SFTP session
     /// Requires the remote server to support SFTP
+    ///
+    /// # Arguments
+    /// * `ssh_session`             - Configured & authenticated SSH session
     fn sftp_session(ssh_session: &Session) -> anyhow::Result<Sftp> {
         let sftp_session: Sftp = ssh_session
             .sftp()
@@ -117,6 +126,13 @@ impl SFTPModuleBuilder {
     }
 
     /// Tries to authenticate against the remote SSH server using username and a private key
+    ///
+    /// # Arguments
+    /// * `username`                - Username to authenticate with
+    /// * `public_key_path`         - User public key to authenticate with
+    /// * `private_key_path`        - User private key to authenticate with
+    /// * `private_key_password`    - Potentially defined password to unlock private key
+    /// * `ssh_session`             - Configured SSH session to authenticate
     fn authenticate_ssh_keys(
         username: &str,
         public_key_path: &str,
@@ -142,6 +158,11 @@ impl SFTPModuleBuilder {
     }
 
     /// Tries to authenticate against the remote SSH server using username & password
+    ///
+    /// # Arguments
+    /// * `username`            - Username to authenticate with
+    /// * `password`            - User password to authenticate with
+    /// * `ssh_session`         - Configured SSH session to authenticate
     fn authenticate_ssh_password(
         username: &str,
         password: &str,
