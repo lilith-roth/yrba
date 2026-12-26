@@ -40,6 +40,7 @@
             pkgs.gcc
             pkgs.just
             pkgs.rust-analyzer
+            pkgs.clippy
             pkgs.systemd-language-server
             pkgs.docker-language-server
             pkgs.bash-language-server
