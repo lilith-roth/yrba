@@ -50,7 +50,6 @@ pub(crate) async fn upload_file(
             let upload_buffer_size = usize::try_from(
                 size::Size::from_str(upload_buffer_size_raw)
                     .expect("NOT PARSE BUFFER")
-                    //.context("Could not parse buffer size!")?
                     .bytes(),
             )
             .unwrap_or_else(|err| {
@@ -70,8 +69,8 @@ pub(crate) async fn upload_file(
                 sftp_config.private_key_path.clone(),
                 sftp_config.private_key_password.clone(),
             )
-            .remote_url(remote_url.clone())?
-            .upload_buffer_size(upload_buffer_size)?
+            .remote_url(&remote_url.clone())?
+            .upload_buffer_size(upload_buffer_size)
             .build()?;
             sftp_module.upload_backup(&backup_name)?;
             sftp_module.delete_old_backups(

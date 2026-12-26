@@ -45,13 +45,13 @@ impl SFTPModuleBuilder {
             host: None,
             port: None,
             username: None,
-            password: password,
-            public_key_path: public_key_path,
-            private_key_path: private_key_path,
-            private_key_password: private_key_password,
+            password,
+            public_key_path,
+            private_key_path,
+            private_key_password,
             file_path: file_path.into(),
             remote_path: remote_path.to_string(),
-            compression_enabled: compression_enabled,
+            compression_enabled,
             upload_buffer_size: None,
         }
     }
@@ -60,7 +60,7 @@ impl SFTPModuleBuilder {
     ///
     /// # Arguments
     /// * `remote_url`                - Remote url in the form of: `sftp://username@host:port`
-    pub fn remote_url(mut self, remote_url: Url) -> anyhow::Result<SFTPModuleBuilder> {
+    pub fn remote_url(mut self, remote_url: &Url) -> anyhow::Result<SFTPModuleBuilder> {
         self.host = Some(
             remote_url
                 .host_str()
@@ -82,12 +82,9 @@ impl SFTPModuleBuilder {
     ///
     /// # Arguments
     /// * `upload_buffer_size`      - Buffer size in bytes
-    pub fn upload_buffer_size(
-        mut self,
-        upload_buffer_size: usize,
-    ) -> anyhow::Result<SFTPModuleBuilder> {
+    pub fn upload_buffer_size(mut self, upload_buffer_size: usize) -> SFTPModuleBuilder {
         self.upload_buffer_size = Some(upload_buffer_size);
-        Ok(self)
+        self
     }
 
     /// Creates a new SFTP session
@@ -120,7 +117,7 @@ impl SFTPModuleBuilder {
                 .upload_buffer_size
                 .expect("Upload buffer size was not set when instantiating SFTP module!"),
             session: ssh_session,
-            sftp_session: sftp_session,
+            sftp_session,
             remote_file_session: None,
         })
     }
@@ -196,7 +193,7 @@ impl SFTPModuleBuilder {
         if let Some(pub_path) = public_key_path
             && let Some(priv_path) = private_key_path
         {
-            let mut priv_pwd = private_key_password.as_deref();
+            let mut priv_pwd = private_key_password;
             if priv_pwd == Some("") {
                 priv_pwd = None;
             }
@@ -216,7 +213,7 @@ impl SFTPModuleBuilder {
         }
 
         // Try password auth
-        if let Some(password) = password.as_deref()
+        if let Some(password) = password
             && !password.is_empty()
         {
             if let Err(err) = Self::authenticate_ssh_password(username, password, ssh_session) {
@@ -259,10 +256,10 @@ impl SFTPModuleBuilder {
 impl Drop for SFTPModule {
     fn drop(&mut self) {
         // Closing file writer channel
-        if self.remote_file_session.is_some() {
-            if let Err(err) = self.remote_file_session.as_mut().unwrap().close() {
-                log::warn!("Error while closing remote file session!\n{err:?}");
-            }
+        if self.remote_file_session.is_some()
+            && let Err(err) = self.remote_file_session.as_mut().unwrap().close()
+        {
+            log::warn!("Error while closing remote file session!\n{err:?}");
         }
 
         // Disconnect from SSH Server
@@ -271,7 +268,7 @@ impl Drop for SFTPModule {
             "Drop for SFTPModule called!",
             None,
         ) {
-            log::warn!("Issue occurred during disconnecting from SSH server!\n{err:?}")
+            log::warn!("Issue occurred during disconnecting from SSH server!\n{err:?}");
         }
     }
 }
@@ -310,9 +307,9 @@ impl SFTPModule {
                 continue;
             }
 
-            log::debug!("Deleting old backup: {path:?} - {stat:?}");
+            log::debug!("Deleting old backup: {:?} - {stat:?}", path.display());
             self.sftp_session
-                .unlink(&path)
+                .unlink(path)
                 .context("Could not delete old backup: {x:?}")?;
         }
 
