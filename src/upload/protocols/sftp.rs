@@ -1,12 +1,11 @@
 use anyhow::{Context, anyhow};
-use ssh2::{DisconnectCode, Session, Sftp};
+use ssh2::{Session, Sftp};
 use std::{
     fs::File,
     io::BufReader,
     net::TcpStream,
     path::{Path, PathBuf},
 };
-use url::Url;
 
 pub struct SFTPModule {
     file_path: PathBuf,
@@ -60,7 +59,7 @@ impl SFTPModuleBuilder {
     ///
     /// # Arguments
     /// * `remote_url`                - Remote url in the form of: `sftp://username@host:port`
-    pub fn remote_url(mut self, remote_url: &Url) -> anyhow::Result<SFTPModuleBuilder> {
+    pub fn remote_url(mut self, remote_url: &url::Url) -> anyhow::Result<SFTPModuleBuilder> {
         self.host = Some(
             remote_url
                 .host_str()
@@ -264,7 +263,7 @@ impl Drop for SFTPModule {
 
         // Disconnect from SSH Server
         if let Err(err) = self.session.disconnect(
-            Some(DisconnectCode::ByApplication),
+            Some(ssh2::DisconnectCode::ByApplication),
             "Drop for SFTPModule called!",
             None,
         ) {
